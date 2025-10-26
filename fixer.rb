@@ -81,40 +81,69 @@ class GooglePhotosFixer
     "#{image_file}.#{METADATA_JSON}"
   end
 
+  # Centralize the logic to generate the Time object from image file name
+  def time_from_tokens(filename, *tokens)
+    year = tokens[0].to_i
+    if year > 1823 && year < 2116 # Time year limit
+      time = Time.new(*tokens)
+      debug("Time inferred file: #{filename}, time: #{time}")
+      return time
+    end
+    debug("Time could not be created: #{filename}, year: #{year}")
+    return nil
+  end
+
   # Try detect the timestamp from file name pattern
   def infer_time_from_image_file(image_file)
     # for 20210529_155539 patterns
     filename = filename_without_ext(image_file)
     tokens = filename.scan(/(\d{4})(\d{2})(\d{2})\_(\d{2})(\d{2})(\d{2})/).flatten
-    if tokens.compact == 6
-      time = Time.new(*tokens)
-      debug("Time inferred file: #{filename}, time: #{time}")
-      return time
+    if tokens.compact.length == 6
+      return time_from_tokens(filename, *tokens)
+    end
+
+    # for 20210529_155539_8 patterns
+    tokens = filename.scan(/(\d{4})(\d{2})(\d{2})\_(\d{2})(\d{2})(\d{2})\_/).flatten
+    if tokens.compact.length == 6
+      return time_from_tokens(filename, *tokens)
+    end
+
+    # for 2011-07-09 23.03.53 patterns
+    tokens = filename.scan(/(\d{4})-(\d{2})-(\d{2}) (\d{2}).(\d{2}).(\d{2})/).flatten
+    if tokens.compact.length == 6
+      return time_from_tokens(filename, *tokens)
     end
 
     # for CameraZOOM-20131224200623261 patterns
     # for CameraZOOM-2013 12 24 20 06 23 261 patterns
-    tokens = filename.scan(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})/).flatten
-    if tokens.compact == 7
-      time = Time.new(*tokens)
-      debug("Time inferred file: #{filename}, time: #{time}")
-      return time
+    tokens = filename.scan(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\d{3}/).flatten
+    if tokens.compact.length == 6
+      return time_from_tokens(filename, *tokens)
+    end
+
+    # for signal-2024-06-20-12-55-44-273 patterns
+    tokens = filename.scan(/(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-\d{3}/).flatten
+    if tokens.compact.length == 6
+      return time_from_tokens(filename, *tokens)
     end
 
     # for DJI_20250308180700_0070_D patterns
     tokens = filename.scan(/\_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\_/).flatten
-    if tokens.compact == 6
-      time = Time.new(*tokens)
-      debug("Time inferred file: #{filename}, time: #{time}")
-      return time
+    if tokens.compact.length == 6
+      return time_from_tokens(filename, *tokens)
+    end
+
+    # for IMG-20220731-WA0015 patterns
+    # for IMG_20220731-WA0015 patterns
+    tokens = filename.scan(/(\d{4})(\d{2})(\d{2})-/).flatten
+    if tokens.compact.length == 3
+      return time_from_tokens(filename, *tokens)
     end
 
     # for Photos from 2024/P01020304.jpg or 2024/IMG_123123.jpg pattern
     tokens = image_file.scan(/Photos\ from\ (\d{4})\//).flatten
-    if tokens.compact == 1
-      time = Time.new(*tokens)
-      debug("Time inferred file: #{image_file}, time: #{time}")
-      return time
+    if tokens.compact.length == 1
+      return time_from_tokens(filename, *tokens)
     end
 
     return nil
@@ -143,7 +172,7 @@ class GooglePhotosFixer
           "formatted": time.to_s
         }
       }
-      write_file(metadata_filename, content.to_json)
+      write_file(metadata_filename, json_content.to_json)
     else
       errors << "Unable to infer metadata for #{image_file}"
     end
@@ -324,6 +353,52 @@ def run_tests
     FileUtils.rm(tmp_file)
 
     fixer.fixes.last == "IMG_1234.jpg.supplemental-metadata(1).json moved to IMG_1234(1).jpg.supplemental-metadata.json"
+  end
+
+  # Test infer time from image file names
+  test("infer time from image file name 20210529_155539.jpg") do
+    time = fixer.infer_time_from_image_file("20210529_155539.jpg")
+    time == Time.new(2021, 5, 29, 15, 55, 39)
+  end
+
+  test("infer time from image file name 2011-07-09 23.03.53.jpg") do
+    time = fixer.infer_time_from_image_file("2011-07-09 23.03.53.jpg")
+    time == Time.new(2011, 7, 9, 23, 3, 53)
+  end
+
+  test("infer time from image file name CameraZOOM-20131224200623261.jpg") do
+    time = fixer.infer_time_from_image_file("CameraZOOM-20131224200623261.jpg")
+    time == Time.new(2013, 12, 24, 20, 6, 23)
+  end
+
+  test("infer time from image file name signal-2024-06-20-12-55-44-273.jpg") do
+    time = fixer.infer_time_from_image_file("signal-2024-06-20-12-55-44-273.jpg")
+    time == Time.new(2024, 6, 20, 12, 55, 44)
+  end
+
+  test("infer time from image file name DJI_20250308180700_0070_D.jpg") do
+    time = fixer.infer_time_from_image_file("DJI_20250308180700_0070_D.jpg")
+    time == Time.new(2025, 3, 8, 18, 7, 0)
+  end
+
+  test("infer time from image file name IMG-20220731-WA0015.jpg") do
+    time = fixer.infer_time_from_image_file("IMG-20220731-WA0015.jpg")
+    time == Time.new(2022, 7, 31, 0, 0, 0)
+  end
+
+  test("infer time from image file name Photos from 2024/P01020304.jpg") do
+    time = fixer.infer_time_from_image_file("Photos from 2024/P01020304.jpg")
+    time == Time.new(2024, 1, 1, 0, 0, 0)
+  end
+
+  test("infer time from image file name Photos from IMG_12.jpg") do
+    time = fixer.infer_time_from_image_file("Photos from IMG_12.jpg")
+    time == nil
+  end
+
+  test("infer time from image file name from IMG_31232412-WA0015.jpg") do
+    time = fixer.infer_time_from_image_file("IMG_31232412-WA0015.jpg")
+    time == nil
   end
 end
 
